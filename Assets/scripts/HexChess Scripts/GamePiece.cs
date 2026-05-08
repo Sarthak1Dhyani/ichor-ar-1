@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Represents a single live piece on the board.
-/// Generates placeholder visuals at runtime if no sprite is assigned.
+/// Shows a floating HP number that updates when damage is taken.
 /// </summary>
 public class GamePiece : MonoBehaviour
 {
@@ -24,6 +24,8 @@ public class GamePiece : MonoBehaviour
     [Header("Visuals")]
     [SerializeField] private SpriteRenderer spriteRenderer;
     [SerializeField] private SpriteRenderer selectionRing;
+
+    private TextMesh _hpText;
 
     private static readonly Color P1Color     = new Color(0.25f, 0.50f, 1.00f);
     private static readonly Color P2Color     = new Color(1.00f, 0.30f, 0.30f);
@@ -52,16 +54,17 @@ public class GamePiece : MonoBehaviour
 
         PlaceOnCell(startCell);
         BuildPlaceholderVisuals();
+        BuildHPText();
     }
 
     // ───────────────────────────────────────────────────────────
-    // Placeholder visual generation
+    // Visuals
     // ───────────────────────────────────────────────────────────
     private void BuildPlaceholderVisuals()
     {
         if (spriteRenderer == null)
         {
-            spriteRenderer = gameObject.AddComponent<SpriteRenderer>();
+            spriteRenderer              = gameObject.AddComponent<SpriteRenderer>();
             spriteRenderer.sortingOrder = 2;
         }
 
@@ -70,33 +73,34 @@ public class GamePiece : MonoBehaviour
             : CreateCircleSprite(64, 28);
 
         spriteRenderer.color = owner == PlayerOwner.Player1 ? P1Color : P2Color;
-
         transform.localScale = Vector3.one * 0.6f;
 
-        GameObject labelObj = new GameObject("ClassLabel");
-        labelObj.transform.SetParent(transform);
-        labelObj.transform.localPosition = new Vector3(0, 0, -0.1f);
-        labelObj.transform.localScale    = Vector3.one;
+        // Class label (only for placeholder circle)
+        if (data.sprite == null)
+        {
+            GameObject labelObj = new GameObject("ClassLabel");
+            labelObj.transform.SetParent(transform);
+            labelObj.transform.localPosition = new Vector3(0, 0, -0.1f);
+            labelObj.transform.localScale    = Vector3.one;
+            TextMesh tm      = labelObj.AddComponent<TextMesh>();
+            tm.text          = GetClassLetter();
+            tm.fontSize      = 28;
+            tm.fontStyle     = FontStyle.Bold;
+            tm.anchor        = TextAnchor.MiddleCenter;
+            tm.alignment     = TextAlignment.Center;
+            tm.color         = Color.white;
+            tm.characterSize = 0.12f;
+            MeshRenderer mr  = labelObj.GetComponent<MeshRenderer>();
+            if (mr != null) mr.sortingOrder = 3;
+        }
 
-        TextMesh tm      = labelObj.AddComponent<TextMesh>();
-        tm.text          = GetClassLetter();
-        tm.fontSize      = 28;
-        tm.fontStyle     = FontStyle.Bold;
-        tm.anchor        = TextAnchor.MiddleCenter;
-        tm.alignment     = TextAlignment.Center;
-        tm.color         = Color.white;
-        tm.characterSize = 0.12f;
-
-        MeshRenderer mr = labelObj.GetComponent<MeshRenderer>();
-        if (mr != null) mr.sortingOrder = 3;
-
+        // Selection ring
         if (selectionRing == null)
         {
             GameObject ringObj = new GameObject("SelectionRing");
             ringObj.transform.SetParent(transform);
             ringObj.transform.localPosition = new Vector3(0, 0, 0.05f);
             ringObj.transform.localScale    = Vector3.one * 1.3f;
-
             selectionRing               = ringObj.AddComponent<SpriteRenderer>();
             selectionRing.sprite        = CreateCircleSprite(64, 32);
             selectionRing.color         = SelectColor;
@@ -104,6 +108,38 @@ public class GamePiece : MonoBehaviour
         }
 
         selectionRing.gameObject.SetActive(false);
+    }
+
+    /// <summary>Creates the floating HP number shown below the piece.</summary>
+    private void BuildHPText()
+    {
+        GameObject hpObj = new GameObject("HPText");
+        hpObj.transform.SetParent(transform);
+        // Position below the piece in local space
+        hpObj.transform.localPosition = new Vector3(0f, -1.6f, -0.2f);
+        hpObj.transform.localScale    = Vector3.one;
+
+        _hpText               = hpObj.AddComponent<TextMesh>();
+        _hpText.fontSize      = 28;
+        _hpText.fontStyle     = FontStyle.Bold;
+        _hpText.anchor        = TextAnchor.MiddleCenter;
+        _hpText.alignment     = TextAlignment.Center;
+        _hpText.color         = Color.white;
+        _hpText.characterSize = 0.4f;
+
+        MeshRenderer mr = hpObj.GetComponent<MeshRenderer>();
+        if (mr != null) mr.sortingOrder = 4;
+
+        RefreshHPText();
+    }
+
+    private void RefreshHPText()
+    {
+        if (_hpText == null) return;
+        _hpText.text  = _currentHP.ToString();
+        // Color shifts toward red as HP drops
+        float pct     = (float)_currentHP / data.maxHP;
+        _hpText.color = Color.Lerp(Color.red, Color.white, pct);
     }
 
     private Sprite CreateCircleSprite(int texSize, int radius)
@@ -115,16 +151,12 @@ public class GamePiece : MonoBehaviour
         for (int y = 0; y < texSize; y++)
             for (int x = 0; x < texSize; x++)
                 pixels[y * texSize + x] = Vector2.Distance(new Vector2(x, y), center) <= radius
-                    ? Color.white
-                    : Color.clear;
+                    ? Color.white : Color.clear;
 
         tex.SetPixels(pixels);
         tex.Apply();
-
-        return Sprite.Create(tex,
-            new Rect(0, 0, texSize, texSize),
-            new Vector2(0.5f, 0.5f),
-            texSize);
+        return Sprite.Create(tex, new Rect(0, 0, texSize, texSize),
+            new Vector2(0.5f, 0.5f), texSize);
     }
 
     private string GetClassLetter()
@@ -139,7 +171,7 @@ public class GamePiece : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // Movement — Z set to -1f to render in front of tilemap
+    // Movement
     // ───────────────────────────────────────────────────────────
     public void PlaceOnCell(Vector3Int cell)
     {
@@ -167,12 +199,19 @@ public class GamePiece : MonoBehaviour
     public bool TakeDamage(int amount)
     {
         _currentHP = Mathf.Max(0, _currentHP - amount);
+        RefreshHPText();
+
+        if (GameUI.Instance != null)
+            GameUI.Instance.NotifyHPChanged(this);
+
         if (_currentHP <= 0) { Die(); return true; }
         return false;
     }
 
     private void Die()
     {
+        if (GameUI.Instance != null)
+            GameUI.Instance.NotifyPieceDied(this);
         gameObject.SetActive(false);
     }
 

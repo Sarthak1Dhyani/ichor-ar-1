@@ -1,12 +1,10 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
 /// Owns the turn loop.
 /// Sequence per turn:
-///   1. BeginTurn fires → Tank shockwave auto-fires if active player has a Tank
+///   1. BeginTurn — Tank shockwave auto-fires if active player has a Tank
 ///   2. Player selects one of their pieces
 ///   3. Optional move
 ///   4. Optional attack
@@ -26,11 +24,16 @@ public class TurnManager : MonoBehaviour
     public TurnPhase    CurrentPhase  { get; private set; }
 
     // ── Events ─────────────────────────────────────────────────
-    public UnityEvent<PlayerOwner> OnTurnStarted    = new UnityEvent<PlayerOwner>();
-    public UnityEvent<GamePiece>   OnPieceSelected  = new UnityEvent<GamePiece>();
-    public UnityEvent<GamePiece>   OnPieceDeselected= new UnityEvent<GamePiece>();
-    public UnityEvent              OnTurnEnded      = new UnityEvent();
-    public UnityEvent<PlayerOwner> OnGameOver       = new UnityEvent<PlayerOwner>();
+    public UnityEvent<PlayerOwner> OnTurnStarted     = new UnityEvent<PlayerOwner>();
+    public UnityEvent<GamePiece>   OnPieceSelected   = new UnityEvent<GamePiece>();
+    public UnityEvent<GamePiece>   OnPieceDeselected = new UnityEvent<GamePiece>();
+    public UnityEvent              OnTurnEnded       = new UnityEvent();
+    public UnityEvent<PlayerOwner> OnGameOver        = new UnityEvent<PlayerOwner>();
+
+    // ── Tracks which piece was active this turn ────────────────
+    // ResetTurnState is called ONCE when a piece is first
+    // activated at the start of the turn, not on every reselect.
+    private GamePiece _activePieceThisTurn = null;
 
     // ───────────────────────────────────────────────────────────
     // Unity lifecycle
@@ -43,8 +46,7 @@ public class TurnManager : MonoBehaviour
 
     private void Start()
     {
-        Debug.Log("[TurnManager] Start() called.");
-		StartGame();
+        StartGame();
     }
 
     // ───────────────────────────────────────────────────────────
@@ -63,16 +65,15 @@ public class TurnManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void BeginTurn()
     {
-        SelectedPiece = null;
-        CurrentPhase  = TurnPhase.SelectPiece;
+        SelectedPiece        = null;
+        _activePieceThisTurn = null;
+        CurrentPhase         = TurnPhase.SelectPiece;
 
-        // ── Auto-fire Tank shockwave at turn start ─────────────
-        // Find the active player's Tank (pieceIndex 0 = Tank).
-        // If alive, fire shockwave before any player input.
+        // Auto-fire Tank shockwave at turn start
         GamePiece tank = GetActiveTank();
         if (tank != null)
         {
-            Debug.Log($"[TurnManager] Tank shockwave fires at start of {ActivePlayer}'s turn.");
+            Debug.Log($"[TurnManager] Tank shockwave fires — {ActivePlayer}'s turn.");
             CombatManager.Instance.FireShockwave(tank);
         }
 
@@ -80,26 +81,16 @@ public class TurnManager : MonoBehaviour
         Debug.Log($"[TurnManager] Turn {TurnNumber} — {ActivePlayer}'s turn begins.");
     }
 
-    /// <summary>
-    /// Finds the active player's Tank piece if it is alive.
-    /// Tank is always pieceIndex 0.
-    /// </summary>
     private GamePiece GetActiveTank()
     {
-        var alivePieces = BoardManager.Instance.GetAlivePieces(ActivePlayer);
-        foreach (var p in alivePieces)
+        foreach (var p in BoardManager.Instance.GetAlivePieces(ActivePlayer))
             if (p.PieceClass == PieceClass.Tank) return p;
-        return null; // Tank is dead — no shockwave
+        return null;
     }
 
     // ───────────────────────────────────────────────────────────
     // Piece selection
     // ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Called by InputManager when the player clicks one of their pieces.
-    /// No shockwave here — that already fired at turn start.
-    /// </summary>
     public bool TrySelectPiece(GamePiece piece)
     {
         if (CurrentPhase != TurnPhase.SelectPiece &&
@@ -108,7 +99,7 @@ public class TurnManager : MonoBehaviour
         if (piece == null || !piece.IsAlive)  return false;
         if (piece.owner != ActivePlayer)      return false;
 
-        // Deselect previous if any
+        // Deselect previous
         if (SelectedPiece != null)
         {
             SelectedPiece.SetSelected(false);
@@ -118,8 +109,22 @@ public class TurnManager : MonoBehaviour
 
         SelectedPiece = piece;
         SelectedPiece.SetSelected(true);
-        SelectedPiece.ResetTurnState();
         CurrentPhase = TurnPhase.PieceSelected;
+
+        // Reset turn state only the FIRST time a piece is picked this turn.
+        // Reselecting the same or a different piece does NOT reset actions.
+        if (_activePieceThisTurn == null)
+        {
+            _activePieceThisTurn = piece;
+            piece.ResetTurnState();
+        }
+        else if (_activePieceThisTurn != piece)
+        {
+            // Player switched to a different piece mid-turn.
+            // The new piece keeps whatever state it has.
+            // The old piece's consumed actions are preserved too.
+            _activePieceThisTurn = piece;
+        }
 
         OnPieceSelected.Invoke(piece);
         Debug.Log($"[TurnManager] {ActivePlayer} selected {piece.name}.");
@@ -127,9 +132,8 @@ public class TurnManager : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // Action callbacks — called by InputManager
+    // Action callbacks
     // ───────────────────────────────────────────────────────────
-
     public void OnMoveExecuted()
     {
         if (SelectedPiece == null) return;
@@ -147,10 +151,6 @@ public class TurnManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     // End turn
     // ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Ends the current turn. Called by UI End Turn button.
-    /// </summary>
     public void EndTurn()
     {
         if (CurrentPhase == TurnPhase.GameOver) return;
@@ -165,10 +165,9 @@ public class TurnManager : MonoBehaviour
         CurrentPhase = TurnPhase.ResolvingEndOfTurn;
         OnTurnEnded.Invoke();
 
-        // Step 1: Evaluate capture clusters
+        // Evaluate clusters then check win conditions
         CaptureManager.Instance.EvaluateAllClusters();
 
-        // Step 2: Check win conditions
         PlayerOwner winner = WinConditionChecker.Instance.Check();
         if (winner != PlayerOwner.None)
         {
@@ -178,7 +177,7 @@ public class TurnManager : MonoBehaviour
             return;
         }
 
-        // Step 3: Advance to next player's turn
+        // Advance turn
         TurnNumber++;
         ActivePlayer = ActivePlayer == PlayerOwner.Player1
             ? PlayerOwner.Player2
@@ -188,9 +187,8 @@ public class TurnManager : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // Input guards — queried by InputManager
+    // Input guards
     // ───────────────────────────────────────────────────────────
-
     public bool CanMove()
     {
         return SelectedPiece != null

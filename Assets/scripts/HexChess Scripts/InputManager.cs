@@ -1,15 +1,11 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Handles all mouse input for the local player.
-/// Click flow:
-///   1. Click own piece          → select it, show move highlights
-///   2. Click highlighted cell   → move there
-///   3. Click Attack button (UI) → show attack highlights
-///   4. Click highlighted cell   → attack in that direction
-///   5. End Turn button          → calls TurnManager.EndTurn()
+/// Handles all mouse/touch input.
+/// Flow: select piece → move → attack → end turn.
+/// Move highlights show first. After moving, attack highlights show automatically.
+/// Player can attack without moving and vice versa.
 /// </summary>
 public class InputManager : MonoBehaviour
 {
@@ -19,13 +15,9 @@ public class InputManager : MonoBehaviour
     // ── State ──────────────────────────────────────────────────
     private InputMode _mode = InputMode.SelectPiece;
 
-    // Valid move destinations for selected piece
-    private List<Vector3Int> _validMoveTargets  = new List<Vector3Int>();
+    private List<Vector3Int> _validMoveTargets = new List<Vector3Int>();
+    private List<Vector3Int> _validAttackCells = new List<Vector3Int>();
 
-    // Valid attack cells across all directions
-    private List<Vector3Int> _validAttackCells  = new List<Vector3Int>();
-
-    // ── Camera ref ─────────────────────────────────────────────
     private Camera _cam;
 
     // ───────────────────────────────────────────────────────────
@@ -40,19 +32,15 @@ public class InputManager : MonoBehaviour
     private void Start()
     {
         _cam = Camera.main;
-
-        // Listen for turn events to reset input state
         TurnManager.Instance.OnTurnStarted.AddListener(OnTurnStarted);
         TurnManager.Instance.OnPieceSelected.AddListener(OnPieceSelected);
     }
 
     private void Update()
     {
-        if (TurnManager.Instance.CurrentPhase == TurnPhase.GameOver)         return;
+        if (TurnManager.Instance.CurrentPhase == TurnPhase.GameOver)           return;
         if (TurnManager.Instance.CurrentPhase == TurnPhase.ResolvingEndOfTurn) return;
-
-        if (Input.GetMouseButtonDown(0))
-            HandleClick();
+        if (Input.GetMouseButtonDown(0)) HandleClick();
     }
 
     // ───────────────────────────────────────────────────────────
@@ -61,21 +49,13 @@ public class InputManager : MonoBehaviour
     private void HandleClick()
     {
         Vector3Int clickedCell = GetClickedCell();
-        if (clickedCell == Vector3Int.back) return; // clicked off board
+        if (clickedCell == Vector3Int.back) return;
 
         switch (_mode)
         {
-            case InputMode.SelectPiece:
-                TrySelectPieceAt(clickedCell);
-                break;
-
-            case InputMode.Move:
-                TryMoveToCell(clickedCell);
-                break;
-
-            case InputMode.Attack:
-                TryAttackCell(clickedCell);
-                break;
+            case InputMode.SelectPiece: TrySelectPieceAt(clickedCell); break;
+            case InputMode.Move:        TryMoveToCell(clickedCell);    break;
+            case InputMode.Attack:      TryAttackCell(clickedCell);    break;
         }
     }
 
@@ -85,15 +65,9 @@ public class InputManager : MonoBehaviour
     private void TrySelectPieceAt(Vector3Int cell)
     {
         var piece = BoardManager.Instance.GetPieceAt(cell);
+        if (piece == null || piece.owner != TurnManager.Instance.ActivePlayer) return;
 
-        if (piece != null && piece.owner == TurnManager.Instance.ActivePlayer)
-        {
-            // Select this piece
-            TurnManager.Instance.TrySelectPiece(piece);
-            // Show move highlights by default after selection
-            ShowMoveHighlights();
-            _mode = InputMode.Move;
-        }
+        TurnManager.Instance.TrySelectPiece(piece);
     }
 
     // ───────────────────────────────────────────────────────────
@@ -102,9 +76,7 @@ public class InputManager : MonoBehaviour
     private void ShowMoveHighlights()
     {
         var piece = TurnManager.Instance.SelectedPiece;
-        if (piece == null) return;
-
-        if (!TurnManager.Instance.CanMove())
+        if (piece == null || !TurnManager.Instance.CanMove())
         {
             HexGrid.Instance.ClearHighlights();
             _validMoveTargets.Clear();
@@ -121,20 +93,18 @@ public class InputManager : MonoBehaviour
         var board = BoardManager.Instance;
         var piece = turn.SelectedPiece;
 
-        // Clicked another own piece — reselect
+        // Clicked another friendly piece — reselect it
         if (board.IsFriendlyAt(cell, turn.ActivePlayer))
         {
             var other = board.GetPieceAt(cell);
             if (other != null && other != piece)
             {
                 turn.TrySelectPiece(other);
-                ShowMoveHighlights();
-                _mode = InputMode.Move;
                 return;
             }
         }
 
-        // Clicked a valid move target
+        // Valid move target clicked
         if (turn.CanMove() && _validMoveTargets.Contains(cell))
         {
             Vector3Int fromCell = piece.Cell;
@@ -145,7 +115,7 @@ public class InputManager : MonoBehaviour
             HexGrid.Instance.ClearHighlights();
             _validMoveTargets.Clear();
 
-            // After moving, show attack highlights if attack not yet used
+            // Automatically show attack highlights after moving
             if (turn.CanAttack())
             {
                 ShowAttackHighlights();
@@ -158,35 +128,13 @@ public class InputManager : MonoBehaviour
             return;
         }
 
-        // Clicked empty/invalid cell — try reselect or deselect
+        // Clicked elsewhere — try to reselect
         TrySelectPieceAt(cell);
     }
 
     // ───────────────────────────────────────────────────────────
     // Attack
     // ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Called by UI Attack button to switch into attack mode.
-    /// Also callable directly after a move completes.
-    /// </summary>
-    public void EnterAttackMode()
-    {
-        if (!TurnManager.Instance.CanAttack()) return;
-        ShowAttackHighlights();
-        _mode = InputMode.Attack;
-    }
-
-    /// <summary>
-    /// Called by UI Move button to switch back into move mode.
-    /// </summary>
-    public void EnterMoveMode()
-    {
-        if (!TurnManager.Instance.CanMove()) return;
-        ShowMoveHighlights();
-        _mode = InputMode.Move;
-    }
-
     private void ShowAttackHighlights()
     {
         var piece = TurnManager.Instance.SelectedPiece;
@@ -203,7 +151,7 @@ public class InputManager : MonoBehaviour
 
         if (!turn.CanAttack()) { _mode = InputMode.SelectPiece; return; }
 
-        // Find which direction index leads to this cell
+        // Find direction that hits this cell
         int dirIndex = GetDirectionToCell(piece, cell);
         if (dirIndex == -1)
         {
@@ -212,7 +160,6 @@ public class InputManager : MonoBehaviour
             return;
         }
 
-        // Execute attack
         CombatManager.Instance.ExecuteAttack(piece, dirIndex);
         turn.OnAttackExecuted();
 
@@ -231,18 +178,12 @@ public class InputManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Finds the direction index (0-5) from the selected piece
-    /// that produces an attack hitting the clicked cell.
-    /// Returns -1 if no direction hits that cell.
-    /// </summary>
     private int GetDirectionToCell(GamePiece piece, Vector3Int cell)
     {
         for (int dir = 0; dir < 6; dir++)
         {
             var result = piece.GetAttackTargets(dir);
-            if (result.targets.Contains(cell))
-                return dir;
+            if (result.targets.Contains(cell)) return dir;
         }
         return -1;
     }
@@ -252,7 +193,6 @@ public class InputManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void OnTurnStarted(PlayerOwner activePlayer)
     {
-        // Reset input state at start of each turn
         _mode = InputMode.SelectPiece;
         _validMoveTargets.Clear();
         _validAttackCells.Clear();
@@ -261,16 +201,27 @@ public class InputManager : MonoBehaviour
 
     private void OnPieceSelected(GamePiece piece)
     {
-        // When a new piece is selected, default to move mode
-        ShowMoveHighlights();
-        _mode = InputMode.Move;
+        // After selecting, show move highlights first.
+        // If piece already moved, jump straight to attack highlights.
+        if (TurnManager.Instance.CanMove())
+        {
+            ShowMoveHighlights();
+            _mode = InputMode.Move;
+        }
+        else if (TurnManager.Instance.CanAttack())
+        {
+            ShowAttackHighlights();
+            _mode = InputMode.Attack;
+        }
+        else
+        {
+            _mode = InputMode.SelectPiece;
+        }
     }
 
     // ───────────────────────────────────────────────────────────
-    // UI button callbacks
+    // End turn — called by UI button
     // ───────────────────────────────────────────────────────────
-
-    /// <summary>Called by End Turn UI button.</summary>
     public void OnEndTurnButtonPressed()
     {
         HexGrid.Instance.ClearHighlights();
@@ -281,24 +232,20 @@ public class InputManager : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // Raycasting — converts mouse position to board cell
+    // Raycasting
     // ───────────────────────────────────────────────────────────
     private Vector3Int GetClickedCell()
     {
-        Vector3 worldPos = _cam.ScreenToWorldPoint(Input.mousePosition);
-        worldPos.z = 0f;
-        Vector3Int cell = HexGrid.Instance.WorldToCell(worldPos);
-
+        Vector3 worldPos  = _cam.ScreenToWorldPoint(Input.mousePosition);
+        worldPos.z        = 0f;
+        Vector3Int cell   = HexGrid.Instance.WorldToCell(worldPos);
         return HexGrid.Instance.IsOnBoard(cell) ? cell : Vector3Int.back;
     }
 }
 
-/// <summary>
-/// What the input manager is currently listening for.
-/// </summary>
 public enum InputMode
 {
-    SelectPiece,  // waiting for player to click one of their pieces
-    Move,         // piece selected, waiting for move destination click
-    Attack        // waiting for player to click an attack target cell
+    SelectPiece,
+    Move,
+    Attack
 }
