@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 13312, guid: 0000000000000000e000000000000000, type: 0}
   m_Name: Hexagon Pointed-Top
   m_EditorClassIdentifier: 
-  m_Sprite: {fileID: -2135585597343286014, guid: 5998d7542712d90468188b41f216410d, type: 3}
-  m_Color: {r: 0.19277994, g: 0.6792453, b: 0, a: 1}
+  m_Sprite: {fileID: 21300000, guid: d8aae3301d8bec346b1f81840ede70bc, type: 3}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_Transform:
     e00: 1
     e01: 0
