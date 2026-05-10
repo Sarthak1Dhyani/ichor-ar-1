@@ -25,22 +25,33 @@ public class InputManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void Awake()
     {
-        if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         Instance = this;
     }
 
     private void Start()
     {
         _cam = Camera.main;
+
         TurnManager.Instance.OnTurnStarted.AddListener(OnTurnStarted);
         TurnManager.Instance.OnPieceSelected.AddListener(OnPieceSelected);
     }
 
     private void Update()
     {
-        if (TurnManager.Instance.CurrentPhase == TurnPhase.GameOver)           return;
-        if (TurnManager.Instance.CurrentPhase == TurnPhase.ResolvingEndOfTurn) return;
-        if (Input.GetMouseButtonDown(0)) HandleClick();
+        if (TurnManager.Instance.CurrentPhase == TurnPhase.GameOver)
+            return;
+
+        if (TurnManager.Instance.CurrentPhase == TurnPhase.ResolvingEndOfTurn)
+            return;
+
+        if (Input.GetMouseButtonDown(0))
+            HandleClick();
     }
 
     // ───────────────────────────────────────────────────────────
@@ -48,14 +59,28 @@ public class InputManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void HandleClick()
     {
+        // MULTIPLAYER TURN LOCK
+        if (TurnManager.Instance.ActivePlayer != LocalPlayer.LocalOwner)
+            return;
+
         Vector3Int clickedCell = GetClickedCell();
-        if (clickedCell == Vector3Int.back) return;
+
+        if (clickedCell == Vector3Int.back)
+            return;
 
         switch (_mode)
         {
-            case InputMode.SelectPiece: TrySelectPieceAt(clickedCell); break;
-            case InputMode.Move:        TryMoveToCell(clickedCell);    break;
-            case InputMode.Attack:      TryAttackCell(clickedCell);    break;
+            case InputMode.SelectPiece:
+                TrySelectPieceAt(clickedCell);
+                break;
+
+            case InputMode.Move:
+                TryMoveToCell(clickedCell);
+                break;
+
+            case InputMode.Attack:
+                TryAttackCell(clickedCell);
+                break;
         }
     }
 
@@ -65,7 +90,12 @@ public class InputManager : MonoBehaviour
     private void TrySelectPieceAt(Vector3Int cell)
     {
         var piece = BoardManager.Instance.GetPieceAt(cell);
-        if (piece == null || piece.owner != TurnManager.Instance.ActivePlayer) return;
+
+        if (piece == null)
+            return;
+
+        if (piece.owner != TurnManager.Instance.ActivePlayer)
+            return;
 
         TurnManager.Instance.TrySelectPiece(piece);
     }
@@ -76,6 +106,7 @@ public class InputManager : MonoBehaviour
     private void ShowMoveHighlights()
     {
         var piece = TurnManager.Instance.SelectedPiece;
+
         if (piece == null || !TurnManager.Instance.CanMove())
         {
             HexGrid.Instance.ClearHighlights();
@@ -84,12 +115,13 @@ public class InputManager : MonoBehaviour
         }
 
         _validMoveTargets = BoardManager.Instance.GetValidMoveTargets(piece);
+
         HexGrid.Instance.ShowHighlights(_validMoveTargets);
     }
 
     private void TryMoveToCell(Vector3Int cell)
     {
-        var turn  = TurnManager.Instance;
+        var turn = TurnManager.Instance;
         var board = BoardManager.Instance;
         var piece = turn.SelectedPiece;
 
@@ -97,6 +129,7 @@ public class InputManager : MonoBehaviour
         if (board.IsFriendlyAt(cell, turn.ActivePlayer))
         {
             var other = board.GetPieceAt(cell);
+
             if (other != null && other != piece)
             {
                 turn.TrySelectPiece(other);
@@ -108,8 +141,11 @@ public class InputManager : MonoBehaviour
         if (turn.CanMove() && _validMoveTargets.Contains(cell))
         {
             Vector3Int fromCell = piece.Cell;
+
             piece.PlaceOnCell(cell);
+
             board.RegisterMove(piece, fromCell, cell);
+
             turn.OnMoveExecuted();
 
             HexGrid.Instance.ClearHighlights();
@@ -125,6 +161,7 @@ public class InputManager : MonoBehaviour
             {
                 _mode = InputMode.SelectPiece;
             }
+
             return;
         }
 
@@ -138,21 +175,30 @@ public class InputManager : MonoBehaviour
     private void ShowAttackHighlights()
     {
         var piece = TurnManager.Instance.SelectedPiece;
-        if (piece == null) return;
 
-        _validAttackCells = CombatManager.Instance.GetAllAttackTargetCells(piece);
+        if (piece == null)
+            return;
+
+        _validAttackCells =
+            CombatManager.Instance.GetAllAttackTargetCells(piece);
+
         HexGrid.Instance.ShowHighlights(_validAttackCells);
     }
 
     private void TryAttackCell(Vector3Int cell)
     {
-        var turn  = TurnManager.Instance;
+        var turn = TurnManager.Instance;
         var piece = turn.SelectedPiece;
 
-        if (!turn.CanAttack()) { _mode = InputMode.SelectPiece; return; }
+        if (!turn.CanAttack())
+        {
+            _mode = InputMode.SelectPiece;
+            return;
+        }
 
         // Find direction that hits this cell
         int dirIndex = GetDirectionToCell(piece, cell);
+
         if (dirIndex == -1)
         {
             // Clicked outside attack range — try reselect
@@ -161,6 +207,7 @@ public class InputManager : MonoBehaviour
         }
 
         CombatManager.Instance.ExecuteAttack(piece, dirIndex);
+
         turn.OnAttackExecuted();
 
         HexGrid.Instance.ClearHighlights();
@@ -183,8 +230,11 @@ public class InputManager : MonoBehaviour
         for (int dir = 0; dir < 6; dir++)
         {
             var result = piece.GetAttackTargets(dir);
-            if (result.targets.Contains(cell)) return dir;
+
+            if (result.targets.Contains(cell))
+                return dir;
         }
+
         return -1;
     }
 
@@ -194,8 +244,10 @@ public class InputManager : MonoBehaviour
     private void OnTurnStarted(PlayerOwner activePlayer)
     {
         _mode = InputMode.SelectPiece;
+
         _validMoveTargets.Clear();
         _validAttackCells.Clear();
+
         HexGrid.Instance.ClearHighlights();
     }
 
@@ -222,24 +274,31 @@ public class InputManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     // End turn — called by UI button
     // ───────────────────────────────────────────────────────────
-    public void OnEndTurnButtonPressed()
-    {
-        HexGrid.Instance.ClearHighlights();
-        _validMoveTargets.Clear();
-        _validAttackCells.Clear();
-        _mode = InputMode.SelectPiece;
-        TurnManager.Instance.EndTurn();
-    }
+   public void OnEndTurnButtonPressed()
+{
+    HexGrid.Instance.ClearHighlights();
 
+    _validMoveTargets.Clear();
+    _validAttackCells.Clear();
+
+    _mode = InputMode.SelectPiece;
+
+    TurnManager.Instance.EndTurn();
+}
     // ───────────────────────────────────────────────────────────
     // Raycasting
     // ───────────────────────────────────────────────────────────
     private Vector3Int GetClickedCell()
     {
-        Vector3 worldPos  = _cam.ScreenToWorldPoint(Input.mousePosition);
-        worldPos.z        = 0f;
-        Vector3Int cell   = HexGrid.Instance.WorldToCell(worldPos);
-        return HexGrid.Instance.IsOnBoard(cell) ? cell : Vector3Int.back;
+        Vector3 worldPos = _cam.ScreenToWorldPoint(Input.mousePosition);
+
+        worldPos.z = 0f;
+
+        Vector3Int cell = HexGrid.Instance.WorldToCell(worldPos);
+
+        return HexGrid.Instance.IsOnBoard(cell)
+            ? cell
+            : Vector3Int.back;
     }
 }
 

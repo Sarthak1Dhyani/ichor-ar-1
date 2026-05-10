@@ -2,9 +2,12 @@ using Photon.Pun;
 using Photon.Realtime;
 using TMPro;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class NetworkGameManager : MonoBehaviourPunCallbacks
 {
+    public static NetworkGameManager Instance;
+
     [SerializeField] private TMP_InputField roomInput;
 
     private void Start()
@@ -51,6 +54,7 @@ public class NetworkGameManager : MonoBehaviourPunCallbacks
         Debug.Log("Joining Room: " + roomName);
     }
 
+    // SUCCESSFULLY JOINED ROOM
     public override void OnJoinedRoom()
     {
         Debug.Log("Joined Room Successfully.");
@@ -59,8 +63,22 @@ public class NetworkGameManager : MonoBehaviourPunCallbacks
                   PhotonNetwork.CurrentRoom.PlayerCount);
     }
 
+    // ANOTHER PLAYER JOINED
     public override void OnPlayerEnteredRoom(Player newPlayer)
     {
-        Debug.Log("Another player joined.");
+        Debug.Log("PLAYER 2 JOINED THE ROOM!");
+
+        // MASTER CLIENT loads next scene
+        if (PhotonNetwork.IsMasterClient)
+        {
+            int nextSceneIndex =
+                SceneManager.GetActiveScene().buildIndex + 1;
+
+            PhotonNetwork.LoadLevel(nextSceneIndex);
+        }
     }
+
+    // ====================================
+    // NETWORKED TURN SYNCHRONIZATION
+    // ====================================
 }

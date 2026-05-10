@@ -73,7 +73,6 @@ public class TurnManager : MonoBehaviour
         CurrentPhase = TurnPhase.SelectPiece;
 
         // Reset ALL of the active player's pieces at turn start
-        // so each piece independently gets one move + one attack
         foreach (var piece in BoardManager.Instance.GetAlivePieces(ActivePlayer))
         {
             piece.ResetTurnState();
@@ -85,10 +84,14 @@ public class TurnManager : MonoBehaviour
         if (tank != null)
         {
             Debug.Log($"[TurnManager] Tank shockwave fires — {ActivePlayer}'s turn.");
+
             CombatManager.Instance.FireShockwave(tank);
         }
 
         OnTurnStarted.Invoke(ActivePlayer);
+
+        // MULTIPLAYER DEBUG
+        Debug.Log("ACTIVE TURN: " + ActivePlayer);
 
         Debug.Log(
             $"[TurnManager] Round {RoundNumber} | Turn {TurnNumber} — {ActivePlayer}'s turn begins."
@@ -108,8 +111,6 @@ public class TurnManager : MonoBehaviour
 
     // ───────────────────────────────────────────────────────────
     // Piece selection
-    // Switching pieces mid-turn is allowed.
-    // Each piece remembers its own HasMoved / HasAttacked state.
     // ───────────────────────────────────────────────────────────
     public bool TrySelectPiece(GamePiece piece)
     {
@@ -129,6 +130,7 @@ public class TurnManager : MonoBehaviour
         if (SelectedPiece != null && SelectedPiece != piece)
         {
             SelectedPiece.SetSelected(false);
+
             OnPieceDeselected.Invoke(SelectedPiece);
 
             HexGrid.Instance.ClearHighlights();
@@ -139,9 +141,6 @@ public class TurnManager : MonoBehaviour
         SelectedPiece.SetSelected(true);
 
         CurrentPhase = TurnPhase.PieceSelected;
-
-        // No ResetTurnState here — flags were set at BeginTurn
-        // and are consumed independently per piece
 
         OnPieceSelected.Invoke(piece);
 
@@ -177,7 +176,7 @@ public class TurnManager : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // End turn — called by UI button via InputManager
+    // End turn
     // ───────────────────────────────────────────────────────────
     public void EndTurn()
     {
@@ -197,13 +196,7 @@ public class TurnManager : MonoBehaviour
 
         OnTurnEnded.Invoke();
 
-        // ───────────────────────────────────────────────────────
         // ONLY resolve end-of-round systems after BOTH players
-        // have completed their turns.
-        //
-        // Since ActivePlayer is still the current player here,
-        // Player2 ending their turn means the round is complete.
-        // ───────────────────────────────────────────────────────
         bool endOfRound = ActivePlayer == PlayerOwner.Player2;
 
         if (endOfRound)
@@ -225,7 +218,6 @@ public class TurnManager : MonoBehaviour
                 return;
             }
 
-            // Advance round counter AFTER both players acted
             RoundNumber++;
         }
 
@@ -240,7 +232,7 @@ public class TurnManager : MonoBehaviour
     }
 
     // ───────────────────────────────────────────────────────────
-    // Input guards — queried by InputManager before acting
+    // Input guards
     // ───────────────────────────────────────────────────────────
 
     /// <summary>
