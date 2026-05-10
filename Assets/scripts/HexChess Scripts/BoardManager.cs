@@ -87,6 +87,16 @@ public class BoardManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     // Registry — queries
     // ───────────────────────────────────────────────────────────
+    public GamePiece GetPiece(PlayerOwner owner, int pieceIndex)
+    {
+        foreach (var p in _allPieces)
+        {
+            if (p.owner == owner && p.pieceIndex == pieceIndex)
+                return p;
+        }
+        return null;
+    }
+
     public GamePiece GetPieceAt(Vector3Int cell)
     {
         _cellOccupancy.TryGetValue(cell, out GamePiece piece);

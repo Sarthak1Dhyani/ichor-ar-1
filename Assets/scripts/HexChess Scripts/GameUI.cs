@@ -47,7 +47,12 @@ public class GameUI : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void Awake()
     {
-        if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         Instance = this;
     }
 
@@ -75,11 +80,42 @@ public class GameUI : MonoBehaviour
     {
         p1ScoreText.text = "P1: 0 pts";
         p2ScoreText.text = "P2: 0 pts";
-        turnText.text    = "Your Turn";
-        turnText.color   = P1Color;
 
-        foreach (var dot in _topDots)    if (dot != null) dot.color = NeutralColor;
-        foreach (var dot in _bottomDots) if (dot != null) dot.color = NeutralColor;
+        UpdateTurnUI();
+
+        foreach (var dot in _topDots)
+            if (dot != null)
+                dot.color = NeutralColor;
+
+        foreach (var dot in _bottomDots)
+            if (dot != null)
+                dot.color = NeutralColor;
+    }
+
+    // ───────────────────────────────────────────────────────────
+    // Multiplayer-aware turn UI
+    // ───────────────────────────────────────────────────────────
+    private void UpdateTurnUI()
+    {
+        if (TurnManager.Instance == null)
+            return;
+
+        bool isMyTurn =
+            TurnManager.Instance.ActivePlayer ==
+            LocalPlayer.LocalOwner;
+
+        turnText.text = isMyTurn
+            ? "YOUR TURN"
+            : "ENEMY TURN";
+
+        turnText.color =
+            LocalPlayer.LocalOwner == PlayerOwner.Player1
+            ? P1Color
+            : P2Color;
+
+        // OPTIONAL UX:
+        // only local active player can press end turn
+        endTurnButton.interactable = isMyTurn;
     }
 
     // ───────────────────────────────────────────────────────────
@@ -87,9 +123,7 @@ public class GameUI : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     private void OnTurnStarted(PlayerOwner activePlayer)
     {
-        bool isP1      = activePlayer == PlayerOwner.Player1;
-        turnText.text  = isP1 ? "Your Turn" : "Enemy Turn";
-        turnText.color = isP1 ? P1Color : P2Color;
+        UpdateTurnUI();
     }
 
     private void OnClusterOwnerChanged(int clusterIndex, PlayerOwner newOwner)
@@ -100,8 +134,11 @@ public class GameUI : MonoBehaviour
 
         if (clusterIndex >= 0 && clusterIndex < _topDots.Length)
         {
-            if (_topDots[clusterIndex]    != null) _topDots[clusterIndex].color    = c;
-            if (_bottomDots[clusterIndex] != null) _bottomDots[clusterIndex].color = c;
+            if (_topDots[clusterIndex] != null)
+                _topDots[clusterIndex].color = c;
+
+            if (_bottomDots[clusterIndex] != null)
+                _bottomDots[clusterIndex].color = c;
         }
     }
 
@@ -113,20 +150,29 @@ public class GameUI : MonoBehaviour
 
     private void OnGameOver(PlayerOwner winner)
     {
-        string winnerStr = winner == PlayerOwner.Player1 ? "PLAYER 1 WINS" : "PLAYER 2 WINS";
-        Color  winColor  = winner == PlayerOwner.Player1 ? P1Color : P2Color;
+        string winnerStr =
+            winner == PlayerOwner.Player1
+            ? "PLAYER 1 WINS"
+            : "PLAYER 2 WINS";
 
-        string condStr = WinConditionChecker.Instance.LastWinCondition switch
-        {
-            WinCondition.Annihilation => "by Annihilation",
-            WinCondition.Dominion     => "by Dominion",
-            WinCondition.Score        => $"by Score ({CaptureManager.ScoreToWin} pts)",
-            _                         => ""
-        };
+        Color winColor =
+            winner == PlayerOwner.Player1
+            ? P1Color
+            : P2Color;
+
+        string condStr =
+            WinConditionChecker.Instance.LastWinCondition switch
+            {
+                WinCondition.Annihilation => "by Annihilation",
+                WinCondition.Dominion     => "by Dominion",
+                WinCondition.Score        => $"by Score ({CaptureManager.ScoreToWin} pts)",
+                _                         => ""
+            };
 
         winnerText.text       = winnerStr;
         winnerText.color      = winColor;
         winConditionText.text = condStr;
+
         winScreen.SetActive(true);
 
         endTurnButton.interactable = false;
@@ -143,6 +189,7 @@ public class GameUI : MonoBehaviour
     // ───────────────────────────────────────────────────────────
     // Hooks for future use
     // ───────────────────────────────────────────────────────────
-    public void NotifyHPChanged(GamePiece piece)  { }
-    public void NotifyPieceDied(GamePiece piece)  { }
+    public void NotifyHPChanged(GamePiece piece) { }
+
+    public void NotifyPieceDied(GamePiece piece) { }
 }

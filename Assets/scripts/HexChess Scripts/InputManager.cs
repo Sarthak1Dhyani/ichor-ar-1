@@ -148,6 +148,9 @@ public class InputManager : MonoBehaviour
 
             turn.OnMoveExecuted();
 
+            // SEND NETWORK EVENT
+            NetworkGameManager.Instance.SendMoveEvent(piece.owner, piece.pieceIndex, cell);
+
             HexGrid.Instance.ClearHighlights();
             _validMoveTargets.Clear();
 
@@ -209,6 +212,9 @@ public class InputManager : MonoBehaviour
         CombatManager.Instance.ExecuteAttack(piece, dirIndex);
 
         turn.OnAttackExecuted();
+
+        // SEND NETWORK EVENT
+        NetworkGameManager.Instance.SendAttackEvent(piece.owner, piece.pieceIndex, dirIndex);
 
         HexGrid.Instance.ClearHighlights();
         _validAttackCells.Clear();
@@ -276,6 +282,13 @@ public class InputManager : MonoBehaviour
     // ───────────────────────────────────────────────────────────
    public void OnEndTurnButtonPressed()
 {
+    // ONLY ACTIVE PLAYER may advance turns
+    if (TurnManager.Instance.ActivePlayer != LocalPlayer.LocalOwner)
+    {
+        Debug.Log("Only the Active Player can end the turn.");
+        return;
+    }
+
     HexGrid.Instance.ClearHighlights();
 
     _validMoveTargets.Clear();

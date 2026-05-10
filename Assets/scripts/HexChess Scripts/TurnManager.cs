@@ -1,39 +1,23 @@
 using UnityEngine;
 using UnityEngine.Events;
+using Photon.Pun;
 
-/// <summary>
-/// Owns the turn loop.
-/// Each turn the active player can use ANY of their 3 pieces,
-/// each independently getting one move and one attack.
-/// All piece action flags reset at the START of each turn.
-///
-/// End-of-round systems (capture checks, win checks, etc.)
-/// are only evaluated AFTER BOTH players have completed a turn.
-/// </summary>
 public class TurnManager : MonoBehaviour
 {
-    // ── Singleton ──────────────────────────────────────────────
     public static TurnManager Instance { get; private set; }
 
-    // ── State ──────────────────────────────────────────────────
-    public PlayerOwner ActivePlayer { get; private set; }
-    public int TurnNumber { get; private set; }
+    public PlayerOwner ActivePlayer { get; set; }
+    public int TurnNumber { get; set; }
     public GamePiece SelectedPiece { get; private set; }
     public TurnPhase CurrentPhase { get; private set; }
+    public int RoundNumber { get; set; }
 
-    // Optional: tracks completed full rounds
-    public int RoundNumber { get; private set; }
-
-    // ── Events ─────────────────────────────────────────────────
     public UnityEvent<PlayerOwner> OnTurnStarted = new UnityEvent<PlayerOwner>();
     public UnityEvent<GamePiece> OnPieceSelected = new UnityEvent<GamePiece>();
     public UnityEvent<GamePiece> OnPieceDeselected = new UnityEvent<GamePiece>();
     public UnityEvent OnTurnEnded = new UnityEvent();
     public UnityEvent<PlayerOwner> OnGameOver = new UnityEvent<PlayerOwner>();
 
-    // ───────────────────────────────────────────────────────────
-    // Unity lifecycle
-    // ───────────────────────────────────────────────────────────
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -47,55 +31,57 @@ public class TurnManager : MonoBehaviour
 
     private void Start()
     {
-        StartGame();
+        // BOTH clients initialize local systems
+        InitializeLocalState();
+
+        if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.CustomProperties.ContainsKey("ActivePlayer"))
+        {
+            var props = PhotonNetwork.CurrentRoom.CustomProperties;
+            ApplyNetworkTurnState((PlayerOwner)(int)props["ActivePlayer"], (int)props["TurnNumber"], (int)props["RoundNumber"]);
+        }
+        else if (PhotonNetwork.IsMasterClient)
+        {
+            StartGame();
+        }
     }
 
-    // ───────────────────────────────────────────────────────────
-    // Game start
-    // ───────────────────────────────────────────────────────────
-    private void StartGame()
+    // LOCAL initialization for ALL clients
+    private void InitializeLocalState()
     {
-        TurnNumber = 1;
-        RoundNumber = 1;
-
-        ActivePlayer = PlayerOwner.Player1;
         CurrentPhase = TurnPhase.SelectPiece;
 
-        BeginTurn();
+        Debug.Log("LOCAL TURNMANAGER INITIALIZED");
     }
 
-    // ───────────────────────────────────────────────────────────
-    // Turn flow
-    // ───────────────────────────────────────────────────────────
-    private void BeginTurn()
+    private void StartGame()
+    {
+        // INITIAL authoritative sync
+        NetworkGameManager.Instance.SyncTurnState(
+            PlayerOwner.Player1,
+            1,
+            1);
+    }
+
+    public void BeginTurn()
     {
         SelectedPiece = null;
         CurrentPhase = TurnPhase.SelectPiece;
 
-        // Reset ALL of the active player's pieces at turn start
         foreach (var piece in BoardManager.Instance.GetAlivePieces(ActivePlayer))
         {
             piece.ResetTurnState();
         }
 
-        // Auto-fire Tank shockwave before any input
         GamePiece tank = GetActiveTank();
 
         if (tank != null)
         {
-            Debug.Log($"[TurnManager] Tank shockwave fires — {ActivePlayer}'s turn.");
-
             CombatManager.Instance.FireShockwave(tank);
         }
 
         OnTurnStarted.Invoke(ActivePlayer);
 
-        // MULTIPLAYER DEBUG
         Debug.Log("ACTIVE TURN: " + ActivePlayer);
-
-        Debug.Log(
-            $"[TurnManager] Round {RoundNumber} | Turn {TurnNumber} — {ActivePlayer}'s turn begins."
-        );
     }
 
     private GamePiece GetActiveTank()
@@ -109,24 +95,14 @@ public class TurnManager : MonoBehaviour
         return null;
     }
 
-    // ───────────────────────────────────────────────────────────
-    // Piece selection
-    // ───────────────────────────────────────────────────────────
     public bool TrySelectPiece(GamePiece piece)
     {
-        if (CurrentPhase != TurnPhase.SelectPiece &&
-            CurrentPhase != TurnPhase.PieceSelected)
-        {
-            return false;
-        }
-
         if (piece == null || !piece.IsAlive)
             return false;
 
         if (piece.owner != ActivePlayer)
             return false;
 
-        // Deselect previous
         if (SelectedPiece != null && SelectedPiece != piece)
         {
             SelectedPiece.SetSelected(false);
@@ -144,25 +120,15 @@ public class TurnManager : MonoBehaviour
 
         OnPieceSelected.Invoke(piece);
 
-        Debug.Log(
-            $"[TurnManager] {ActivePlayer} selected {piece.name} " +
-            $"(moved:{piece.HasMoved} attacked:{piece.HasAttacked})"
-        );
-
         return true;
     }
 
-    // ───────────────────────────────────────────────────────────
-    // Action callbacks — called by InputManager
-    // ───────────────────────────────────────────────────────────
     public void OnMoveExecuted()
     {
         if (SelectedPiece == null)
             return;
 
         SelectedPiece.ConsumeMove();
-
-        Debug.Log($"[TurnManager] {SelectedPiece.name} move consumed.");
     }
 
     public void OnAttackExecuted()
@@ -171,16 +137,12 @@ public class TurnManager : MonoBehaviour
             return;
 
         SelectedPiece.ConsumeAttack();
-
-        Debug.Log($"[TurnManager] {SelectedPiece.name} attack consumed.");
     }
 
-    // ───────────────────────────────────────────────────────────
-    // End turn
-    // ───────────────────────────────────────────────────────────
     public void EndTurn()
     {
-        if (CurrentPhase == TurnPhase.GameOver)
+        // ONLY ACTIVE PLAYER advances turns
+        if (ActivePlayer != LocalPlayer.LocalOwner)
             return;
 
         if (SelectedPiece != null)
@@ -196,48 +158,47 @@ public class TurnManager : MonoBehaviour
 
         OnTurnEnded.Invoke();
 
-        // ONLY resolve end-of-round systems after BOTH players
         bool endOfRound = ActivePlayer == PlayerOwner.Player2;
+        int nextRoundNumber = RoundNumber;
 
         if (endOfRound)
         {
-            Debug.Log("[TurnManager] End of round — resolving round systems.");
+            nextRoundNumber++;
+        }
 
+        int nextTurnNumber = TurnNumber + 1;
+        PlayerOwner nextPlayer = ActivePlayer == PlayerOwner.Player1 ? PlayerOwner.Player2 : PlayerOwner.Player1;
+
+        // AUTHORITATIVE TURN SYNC
+        NetworkGameManager.Instance.SyncTurnState(
+            nextPlayer,
+            nextTurnNumber,
+            nextRoundNumber);
+    }
+
+    public void ApplyNetworkTurnState(PlayerOwner newActivePlayer, int newTurnNumber, int newRoundNumber)
+    {
+        // Evaluate clusters if a round just ended
+        if (newRoundNumber > RoundNumber && RoundNumber > 0)
+        {
             CaptureManager.Instance.EvaluateAllClusters();
 
             PlayerOwner winner = WinConditionChecker.Instance.Check();
-
             if (winner != PlayerOwner.None)
             {
                 CurrentPhase = TurnPhase.GameOver;
-
-                Debug.Log($"[TurnManager] Game over — {winner} wins!");
-
                 OnGameOver.Invoke(winner);
-
                 return;
             }
-
-            RoundNumber++;
         }
 
-        // Advance to next player
-        TurnNumber++;
-
-        ActivePlayer = ActivePlayer == PlayerOwner.Player1
-            ? PlayerOwner.Player2
-            : PlayerOwner.Player1;
+        ActivePlayer = newActivePlayer;
+        TurnNumber = newTurnNumber;
+        RoundNumber = newRoundNumber;
 
         BeginTurn();
     }
 
-    // ───────────────────────────────────────────────────────────
-    // Input guards
-    // ───────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// True if selected piece still has its move available.
-    /// </summary>
     public bool CanMove()
     {
         return SelectedPiece != null
@@ -245,9 +206,6 @@ public class TurnManager : MonoBehaviour
             && CurrentPhase == TurnPhase.PieceSelected;
     }
 
-    /// <summary>
-    /// True if selected piece still has its attack available.
-    /// </summary>
     public bool CanAttack()
     {
         return SelectedPiece != null
@@ -255,9 +213,6 @@ public class TurnManager : MonoBehaviour
             && CurrentPhase == TurnPhase.PieceSelected;
     }
 
-    /// <summary>
-    /// True if selected piece has used both actions.
-    /// </summary>
     public bool BothActionsConsumed()
     {
         return SelectedPiece != null
